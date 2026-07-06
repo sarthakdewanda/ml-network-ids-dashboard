@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel — Live Intrusion Monitor</title>
+<style>
+  :root {
+    --bg: #0e1621;
+    --panel: #16212e;
+    --panel-edge: #223143;
+    --ink: #e6eef6;
+    --muted: #7d93a8;
+    --calm: #38d0c4;        /* phosphor cyan = normal */
+    --alert: #ff5c5c;       /* warm red = attack */
+    --alert-glow: rgba(255, 92, 92, 0.25);
+    --amber: #f5b544;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    padding: 28px;
+    min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 16px;
+    border-bottom: 1px solid var(--panel-edge);
+    padding-bottom: 16px; margin-bottom: 24px;
+  }
+  h1 {
+    font-size: 22px; font-weight: 650; letter-spacing: 0.5px;
+  }
+  h1 .dot {
+    display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    background: var(--calm); margin-right: 9px;
+    box-shadow: 0 0 8px var(--calm); animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .sub { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--panel-edge);
+    border-radius: 10px; padding: 18px;
+  }
+  .stat-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+  .stat-num { font-size: 34px; font-weight: 700; margin-top: 4px; }
+  .stat-num.alert { color: var(--alert); }
+  .stat-num.calm { color: var(--calm); }
+  .meta { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.9; }
+  .meta code { color: var(--amber); font-family: "Cascadia Code", Consolas, monospace; }
+  .feed-head {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px;
+  }
+  .feed-head h2 { font-size: 14px; font-weight: 600; letter-spacing: 0.5px; }
+  .log {
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px;
+    max-height: 60vh; overflow-y: auto;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 130px 70px 60px 90px 60px 1fr 90px;
+    gap: 10px; padding: 9px 10px; border-radius: 6px;
+    align-items: center; border-left: 3px solid transparent;
+  }
+  .row.head { color: var(--muted); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.8px; border-left-color: transparent; }
+  .row.normal { border-left-color: var(--calm); }
+  .row.attack {
+    border-left-color: var(--alert); background: var(--alert-glow);
+    animation: flash 0.6s ease-out;
+  }
+  @keyframes flash { from { background: rgba(255,92,92,0.5); } to { background: var(--alert-glow); } }
+  .verdict { font-weight: 700; }
+  .verdict.NORMAL { color: var(--calm); }
+  .verdict.ATTACK { color: var(--alert); }
+  .empty { color: var(--muted); padding: 30px; text-align: center; font-family: sans-serif; }
+  .conf { color: var(--muted); }
+</style>
+</head>
+<body>
+  <header>
+    <h1><span class="dot"></span>Sentinel</h1>
+    <span class="sub">Live ML Intrusion Monitor · Random Forest · NSL-KDD</span>
+  </header>
+
+  <div class="grid">
+    <aside>
+      <div class="card">
+        <div class="stat-label">Connections seen</div>
+        <div class="stat-num" id="total">0</div>
+        <div class="stat-label" style="margin-top:16px">Attacks flagged</div>
+        <div class="stat-num alert" id="attacks">0</div>
+        <div class="meta">
+          Watching <code>{{ attacker_ip }}</code><br>
+          Target host <code>{{ host_ip }}</code><br>
+          Model verdicts update live as packets arrive.
+        </div>
+      </div>
+    </aside>
+
+    <main class="card">
+      <div class="feed-head">
+        <h2>PACKET FEED</h2>
+        <span class="sub" id="status">● listening</span>
+      </div>
+      <div class="log">
+        <div class="row head">
+          <span>SOURCE</span><span>PROTO</span><span>PORT</span>
+          <span>FLAG</span><span>COUNT</span><span>SERVICE</span><span>VERDICT</span>
+        </div>
+        <div id="rows"><div class="empty">Waiting for traffic from {{ attacker_ip }}…</div></div>
+      </div>
+    </main>
+  </div>
+
+<script>
+async function poll() {
+  try {
+    const r = await fetch('/api/events');
+    const d = await r.json();
+    document.getElementById('total').textContent = d.total;
+    document.getElementById('attacks').textContent = d.attacks;
+
+    const rows = document.getElementById('rows');
+    if (!d.events.length) return;
+    rows.innerHTML = d.events.map(e => `
+      <div class="row ${e.verdict.toLowerCase()}">
+        <span>${e.src}</span>
+        <span>${e.protocol}</span>
+        <span>${e.port || '—'}</span>
+        <span>${e.flag}</span>
+        <span>${e.count}</span>
+        <span>${e.protocol === 'icmp' ? 'icmp' : 'port ' + e.port}</span>
+        <span class="verdict ${e.verdict}">${e.verdict} <span class="conf">${e.confidence}%</span></span>
+      </div>
+    `).join('');
+  } catch (err) {
+    document.getElementById('status').textContent = '● disconnected';
+  }
+}
+setInterval(poll, 1000);
+poll();
+</script>
+</body>
+</html>
