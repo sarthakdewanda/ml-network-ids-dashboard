@@ -28,7 +28,7 @@ The system integrates live packet capture, real-time prediction, and an interact
 
 ## Overview
 
-**Sentinel** is a lightweight intrusion detection system built around a Random Forest classifier trained on network connection data. It's deployed as a Flask web application with a monitoring dashboard, and was tested against real attack traffic generated from a Kali Linux VM on an isolated VirtualBox host-only network — the screenshots in this README are from that test run.
+**Sentinel** is a lightweight intrusion detection system built around a Random Forest classifier trained on network connection data. It's deployed as a Flask web application with a monitoring dashboard, and was tested against real attack traffic generated from a Kali Linux VM on an isolated VirtualBox host-only network. The screenshots in this README are from that test run.
 
 The project covers the full pipeline a real IDS needs:
 
@@ -69,13 +69,13 @@ The project covers the full pipeline a real IDS needs:
                                                     └──────────────────────────┘
 ```
 
-The VM and host communicate over a **VirtualBox Host-Only network** — an isolated sandbox that never touches the real internet or home network, so attack traffic stays fully contained.
+The VM and host communicate over a **VirtualBox Host-Only network**, an isolated sandbox that never touches the real internet or home network, so attack traffic stays fully contained.
 
 ![VirtualBox Host-Only network configuration](screenshots/06-virtualbox-hostonly-config.png)
 
 ## Dataset
 
-The model is trained on a network connection dataset in the **NSL-KDD** format — an improved, de-duplicated version of the classic KDD Cup 1999 dataset that is widely used as an intrusion detection benchmark. Each row represents a single network connection described by 41 features (protocol, service, byte counts, connection-rate statistics, etc.) with a label of `normal` or an attack category.
+The model is trained on a network connection dataset in the **NSL-KDD** format which is an improved, de-duplicated version of the classic KDD Cup 1999 dataset that is widely used as an intrusion detection benchmark. Each row represents a single network connection described by 41 features (protocol, service, byte counts, connection-rate statistics, etc.) with a label of `normal` or an attack category.
 
 For this project the labels were collapsed into a **binary classification problem**: `normal` vs. `attack`.
 
@@ -85,13 +85,13 @@ For this project the labels were collapsed into a **binary classification proble
 
 ## Model
 
-Three approaches were considered — Decision Tree, Logistic Regression, and Random Forest. **Random Forest** was selected for deployment because it:
+Three approaches were considered - Decision Tree, Logistic Regression, and Random Forest. **Random Forest** was selected for deployment because it:
 
 - Requires no feature scaling, which matters when live-captured features are noisier than clean benchmark data
 - Handles a mix of categorical and numeric features natively
 - Is robust to the small number of approximated features used in the live pipeline (see [Honest Limitations](#honest-limitations))
 
-The trained model, its label encoders, and the exact feature-column order are all serialized with `joblib` so the live pipeline reproduces training-time preprocessing exactly — there is no train/serve mismatch.
+The trained model, its label encoders, and the exact feature-column order are all serialized with `joblib` so the live pipeline reproduces training-time preprocessing exactly. There is no train/serve mismatch.
 
 ## Results
 
@@ -111,7 +111,7 @@ Actual   Normal       4031        4
          Attack         20     3503
 ```
 
-This accuracy is high because NSL-KDD is a clean, well-separated benchmark dataset — it reflects how well the model learned the patterns in this dataset, not a guarantee of equivalent performance against sophisticated real-world adversarial traffic.
+This accuracy is high because NSL-KDD is a clean, well-separated benchmark dataset. Tt reflects how well the model learned the patterns in this dataset, not a guarantee of equivalent performance against sophisticated real-world adversarial traffic.
 
 ## Attack Detection Walkthrough
 
@@ -124,11 +124,11 @@ A simple `ping` from Kali reaches the dashboard and is correctly classified as n
 ![Kali ping test](screenshots/05-kali-ping-test.png)
 ![Dashboard showing ping traffic classified as normal](screenshots/03-dashboard-ping-traffic.png)
 
-A SYN-flood-style port probe launched from Kali (`hping3`) is a different story — 200 rapid SYN packets across incrementing ports is exactly the connection pattern the model was trained to recognize as a probing attack:
+A SYN-flood-style port probe launched from Kali (`hping3`) is a different story. 200 rapid SYN packets across incrementing ports is exactly the connection pattern the model was trained to recognize as a probing attack:
 
 ![Kali running hping3 attack](screenshots/04-kali-hping3-attack.png)
 
-The dashboard reacts instantly — the feed floods red, and the live counters confirm **200 out of 200** attack packets correctly flagged:
+The dashboard reacts instantly. The feed floods red, and the live counters confirm **200 out of 200** attack packets correctly flagged:
 
 ![Dashboard flagging live attack traffic](screenshots/02-dashboard-live-attack.png)
 
@@ -198,27 +198,27 @@ sudo hping3 -S -p ++1 <host-only-ip> -i u10000 -c 200
 python replay_demo.py
 ```
 
-Streams real connection records from the test set through the trained model and prints live NORMAL/ATTACK verdicts in the terminal — a quick way to see the model working without setting up a VM lab.
+Streams real connection records from the test set through the trained model and prints live NORMAL/ATTACK verdicts in the terminal. A quick way to see the model working without setting up a VM lab.
 
 ## How Detection Works
 
-The model expects 40 connection-level features. Live network packets don't naturally contain all of them — several NSL-KDD features are statistical aggregates computed over 2-second and 100-connection windows in the original dataset. The live pipeline honestly separates what it can and cannot derive from the wire:
+The model expects 40 connection-level features. Live network packets don't naturally contain all of them. Several NSL-KDD features are statistical aggregates computed over 2-second and 100-connection windows in the original dataset. The live pipeline honestly separates what it can and cannot derive from the wire:
 
 **Derived directly from live traffic:**
 - Protocol, destination service (mapped from port), TCP flag pattern
 - Packet size (`src_bytes`)
-- Connection count and same-service rate within a rolling 2-second window — the signal that actually spikes during a scan
+- Connection count and same-service rate within a rolling 2-second window, the signal that actually spikes during a scan
 
 **Fixed to neutral defaults** (documented, not hidden):
 - A handful of deeper session-level features (e.g. host-login flags, file-creation counts) that require full session context unavailable from raw packets alone
 
-This is what lets the system detect the traffic pattern of a real port scan — a burst of `S0`-flagged connections across many ports drives the same features NSL-KDD associates with probing attacks — without overstating what a live packet capture can honestly reconstruct.
+This is what lets the system detect the traffic pattern of a real port scan, a burst of `S0`-flagged connections across many ports drives the same features NSL-KDD associates with probing attacks — without overstating what a live packet capture can honestly reconstruct.
 
 ## Honest Limitations
 
 - The high validation accuracy reflects performance on the NSL-KDD benchmark, not a guarantee against real-world adversarial or novel attack traffic.
 - Some of the model's 40 input features are approximated defaults in the live pipeline rather than fully reconstructed from packets, for the reasons above.
-- This is a supervised classifier trained on known attack patterns — it is not designed to detect genuinely novel (zero-day) attack types, which would require an unsupervised or anomaly-based approach.
+- This is a supervised classifier trained on known attack patterns. It is not designed to detect genuinely novel (zero-day) attack types, which would require an unsupervised or anomaly-based approach.
 - This was built and tested in a controlled lab (isolated VirtualBox host-only network), not a production deployment.
 
 ## Future Improvements
